@@ -129,7 +129,7 @@ const run=async script=>new Promise((ok,no)=>{const s=document.createElement('sc
 const urls=new Map()
 async function movie(d){
  const id=String(d)
- if(!/^\d{2}[ab]?$/.test(id)||+id.slice(0,2)>clock().last||!Object.hasOwn(loaded.parsed.films,id))return
+ if(!/^\d{2}[a-g]?$/.test(id)||+id.slice(0,2)>clock().last||!Object.hasOwn(loaded.parsed.films,id))return
  if(!urls.has(id)){
   let b
   try{b=await getFile(loaded.parsed.films[d])}
@@ -174,7 +174,7 @@ async function sync(){
   message(worker?'':'请用 Safari 打开，保存离线行程')
  }catch{message('部分短片还没存好，联网后点这里重试。')}finally{syncing=false}
 }
-window.albumSource=file=>bundle.images[file]
+window.albumSource=file=>file.startsWith('data:image/')?file:bundle.images[file]
 window.albumClock=clock
 window.albumWeather=d=>bundle.weather[d]
 window.albumFilm=async(d,video)=>{try{const u=await movie(d);if(!u||video.dataset.day!==String(d))return false;video.src=u;return true}catch{if(video.dataset.day!==String(d))return false;finished=false;message('这部短片还没存好，联网后点这里重试。');return false}}

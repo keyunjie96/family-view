@@ -37,7 +37,7 @@ async function latest(){
   const parsed=JSON.parse(new TextDecoder().decode(await parse(raw)))
   if(parsed.v!==1)throw Error('version')
   return {raw,parsed}
- }catch(err){if(!old)throw err;return {raw:old,parsed:JSON.parse(new TextDecoder().decode(await parse(old)))}}
+ }catch(err){if(!old)throw err;return {raw:old,offline:true,parsed:JSON.parse(new TextDecoder().decode(await parse(old)))}}
 }
 async function getFile(name){
  if(!/^[a-f0-9]{64}\.bin$/.test(name))throw Error('invalid')
@@ -73,6 +73,11 @@ async function unlock(){
  })
 }
 const {raw,parsed}=await unlock()
+const saved=await db('index')
+let old
+if(saved){
+ try{old=JSON.parse(new TextDecoder().decode(await parse(saved)))}catch{}
+}
 let loaded
 try{loaded={raw,parsed,bundle:JSON.parse(new TextDecoder().decode(await getFile(parsed.album)))}}catch(err){
  const fallback=await db('index')
@@ -81,7 +86,26 @@ try{loaded={raw,parsed,bundle:JSON.parse(new TextDecoder().decode(await getFile(
  loaded={raw:fallback,parsed:prev,bundle:JSON.parse(new TextDecoder().decode(await getFile(prev.album)))}
 }
 const bundle=loaded.bundle
-await db('key',key);await db('index',loaded.raw)
+await db('key',key)
+if(!old)await db('index',loaded.raw)
+// Keep the last complete edition until all replacement files are available.
+async function activate(){
+ const keep=new Set([loaded.parsed.album,...Object.values(loaded.parsed.films)])
+ await new Promise((ok,no)=>{
+  const tx=database.transaction('store','readwrite'),store=tx.objectStore('store')
+  tx.oncomplete=ok;tx.onabort=()=>no(tx.error)
+  const current=store.get('index')
+  current.onsuccess=()=>{
+   if(locked||!current.result)return
+   if(old){
+    const before=new Uint8Array(saved),currentBytes=new Uint8Array(current.result)
+    if(!before.every((v,i)=>v===currentBytes[i])||before.length!==currentBytes.length)return
+   }
+   store.put(loaded.raw,'index')
+   if(old)for(const item of [old.album,...Object.values(old.films)])if(!keep.has(item))store.delete(item)
+  }
+ })
+}
 if(fromLink)history.replaceState(null,'',location.pathname)
 const dec=new TextDecoder()
 const clock=()=>{
@@ -96,12 +120,23 @@ const run=async script=>new Promise((ok,no)=>{const s=document.createElement('sc
 const urls={},films={}
 async function movie(d){
  if(+d>clock().last||!loaded.parsed.films[d])return
- if(!urls[d]){const b=await getFile(loaded.parsed.films[d]);urls[d]=URL.createObjectURL(new Blob([b],{type:'video/mp4'}))}
+ if(!urls[d]){
+  let b
+  try{b=await getFile(loaded.parsed.films[d])}
+  catch(e){
+   const prev=old?.films?.[d]&&await db(old.films[d])
+   if(!prev)throw e
+   b=await parse(prev)
+   message('正在播放上次保存的短片。联网后点这里重试。')
+   return URL.createObjectURL(new Blob([b],{type:'video/mp4'}))
+  }
+  urls[d]=URL.createObjectURL(new Blob([b],{type:'video/mp4'}))
+ }
  return urls[d]
 }
-let syncing=false,locked=false
+let syncing=false,locked=false,finished=false
 async function sync(){
- if(syncing||locked)return
+ if(syncing||locked||finished)return
  syncing=true
  const n=Object.keys(loaded.parsed.films).length
  try{
@@ -115,6 +150,8 @@ async function sync(){
    if(locked){await db('*',null);return}
    done++
   }
+  await activate()
+  finished=true
   const worker=await sw
   message(worker?'':'请用 Safari 打开，保存离线行程')
  }catch{message('部分短片还没存好，联网后点这里重试。')}finally{syncing=false}
@@ -122,7 +159,7 @@ async function sync(){
 window.albumSource=file=>bundle.images[file]
 window.albumClock=clock
 window.albumWeather=d=>bundle.weather[d]
-window.albumFilm=async(d,video)=>{try{const u=await movie(d);if(!u||video.dataset.day!==String(d))return;video.src=u}catch{message('这部短片还没存好，联网后点这里重试。')}}
+window.albumFilm=async(d,video)=>{try{const u=await movie(d);if(!u||video.dataset.day!==String(d))return;video.src=u}catch{finished=false;message('这部短片还没存好，联网后点这里重试。')}}
 await run(bundle.notes)
 await run(bundle.forecast)
 await run('const days='+JSON.stringify(project(bundle.days))+';\nconst pictures='+JSON.stringify(bundle.pictures)+';')
@@ -132,7 +169,7 @@ document.querySelector('#albumState').onclick=sync
 document.querySelector('#forgetAlbum').onclick=async()=>{locked=true;await db('*',null);location.replace('./')}
 async function reconnect(){
  if(locked)return
- try{const fresh=await latest();if(fresh.parsed.album!==loaded.parsed.album||JSON.stringify(fresh.parsed.films)!==JSON.stringify(loaded.parsed.films)){location.reload();return}}catch{}
+ try{const fresh=await latest();if(fresh.raw!==undefined&&((fresh.parsed.album!==loaded.parsed.album||JSON.stringify(fresh.parsed.films)!==JSON.stringify(loaded.parsed.films))&&!(fresh.offline&&old))){location.reload();return}}catch{}
  await sync()
 }
 window.addEventListener('online',reconnect)

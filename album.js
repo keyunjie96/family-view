@@ -12,6 +12,10 @@ const database=await new Promise((resolve,reject)=>{let q=indexedDB.open('family
 const db=(k,v)=>new Promise((resolve,reject)=>{const tx=database.transaction('store',v===undefined?'readonly':'readwrite'),st=tx.objectStore('store')
  const op=v===undefined?st.get(k):v===null?st.clear():st.put(v,k)
  tx.oncomplete=()=>resolve(op.result);tx.onabort=()=>reject(tx.error)})
+const hasFile=name=>new Promise((ok,no)=>{
+ const tx=database.transaction('store','readonly'),op=tx.objectStore('store').getKey(name)
+ tx.oncomplete=()=>ok(op.result===name);tx.onabort=()=>no(tx.error)
+})
 const keyText=location.hash.slice(1)
 const fromLink=/^[0-9a-f]{64}$/i.test(keyText)
 const salt='3802b96d304226881c8b0664ae14c1ba'
@@ -39,7 +43,12 @@ async function latest(){
   return {raw,parsed}
  }catch(err){if(!old)throw err;return {raw:old,offline:true,parsed:JSON.parse(new TextDecoder().decode(await parse(old)))}}
 }
-async function getFile(name){
+const pendingFiles=new Map()
+function getFile(name){
+ if(!pendingFiles.has(name))pendingFiles.set(name,loadFile(name).finally(()=>pendingFiles.delete(name)))
+ return pendingFiles.get(name)
+}
+async function loadFile(name){
  if(!/^[a-f0-9]{64}\.bin$/.test(name))throw Error('invalid')
  let bytes=await db(name)
  if(bytes){try{return await parse(bytes)}catch{}}
@@ -117,10 +126,11 @@ const active=clock().last,project=o=>Object.fromEntries(Object.entries(o).filter
 const style=document.createElement('style');style.textContent=bundle.css;document.head.append(style)
 document.body.innerHTML=bundle.body;message();document.title='我们一家 · 冬日旅行'
 const run=async script=>new Promise((ok,no)=>{const s=document.createElement('script'),url=URL.createObjectURL(new Blob([script],{type:'text/javascript'}));s.src=url;s.onload=()=>{URL.revokeObjectURL(url);ok()};s.onerror=no;document.body.appendChild(s)})
-const urls={},films={}
+const urls=new Map()
 async function movie(d){
- if(+d>clock().last||!loaded.parsed.films[d])return
- if(!urls[d]){
+ const id=String(d)
+ if(!/^\d{2}[ab]?$/.test(id)||+id.slice(0,2)>clock().last||!Object.hasOwn(loaded.parsed.films,id))return
+ if(!urls.has(id)){
   let b
   try{b=await getFile(loaded.parsed.films[d])}
   catch(e){
@@ -130,9 +140,17 @@ async function movie(d){
    message('正在播放上次保存的短片。联网后点这里重试。')
    return URL.createObjectURL(new Blob([b],{type:'video/mp4'}))
   }
-  urls[d]=URL.createObjectURL(new Blob([b],{type:'video/mp4'}))
+  if(!urls.has(id))urls.set(id,URL.createObjectURL(new Blob([b],{type:'video/mp4'})))
  }
- return urls[d]
+ const url=urls.get(id)
+ urls.delete(id);urls.set(id,url)
+ // Preserve currently playing media while limiting decrypted clips in memory.
+ for(const [name,src] of urls){
+  if(urls.size<=3)break
+  if(name===id||Array.from(document.querySelectorAll('video')).some(v=>v.src===src))continue
+  URL.revokeObjectURL(src);urls.delete(name)
+ }
+ return url
 }
 let syncing=false,locked=false,finished=false
 async function sync(){
@@ -143,7 +161,7 @@ async function sync(){
   let done=0
   for(const [d,name] of Object.entries(loaded.parsed.films)){
    if(locked)return
-   if(!await db(name)){
+   if(!await hasFile(name)){
     message('正在保存短片 · '+done+' / '+n+'　请稍候')
     await getFile(name)
    }
@@ -159,12 +177,16 @@ async function sync(){
 window.albumSource=file=>bundle.images[file]
 window.albumClock=clock
 window.albumWeather=d=>bundle.weather[d]
-window.albumFilm=async(d,video)=>{try{const u=await movie(d);if(!u||video.dataset.day!==String(d))return;video.src=u}catch{finished=false;message('这部短片还没存好，联网后点这里重试。')}}
+window.albumFilm=async(d,video)=>{try{const u=await movie(d);if(!u||video.dataset.day!==String(d))return false;video.src=u;return true}catch{if(video.dataset.day!==String(d))return false;finished=false;message('这部短片还没存好，联网后点这里重试。');return false}}
 await run(bundle.notes)
 await run(bundle.forecast)
 await run('const days='+JSON.stringify(project(bundle.days))+';\nconst pictures='+JSON.stringify(bundle.pictures)+';')
 await run('const meals='+JSON.stringify(project(bundle.meals))+';\n'+bundle.food)
-await run(bundle.journal)
+const journal=bundle.journal.replace(/^const chapterShelf=(.*)$/m,(_,raw)=>{
+ const allowed=Object.entries(JSON.parse(raw)).filter(([id])=>+id.slice(0,2)<=active)
+ return 'const chapterShelf='+JSON.stringify(Object.fromEntries(allowed))
+})
+await run(journal)
 document.querySelector('#albumState').onclick=sync
 document.querySelector('#forgetAlbum').onclick=async()=>{locked=true;await db('*',null);location.replace('./')}
 async function reconnect(){

@@ -1,5 +1,13 @@
 (async()=>{
-const start=document.querySelector('#startAlbum'),message=s=>{const e=document.getElementById('albumState')||start.querySelector('p');e.textContent=s}
+const start=document.querySelector('#startAlbum')
+function message(s=''){
+ const status=document.getElementById('albumState')
+ if(!status){start.querySelector('p').textContent=s;return}
+ status.textContent=s
+ status.hidden=!s
+ status.parentElement.hidden=!s
+ status.parentElement.style.display=s?'':'none'
+}
 const database=await new Promise((resolve,reject)=>{let q=indexedDB.open('family-view-access-v1',1);q.onupgradeneeded=()=>q.result.createObjectStore('store');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})
 const db=(k,v)=>new Promise((resolve,reject)=>{const tx=database.transaction('store',v===undefined?'readonly':'readwrite'),st=tx.objectStore('store')
  const op=v===undefined?st.get(k):v===null?st.clear():st.put(v,k)
@@ -83,7 +91,7 @@ const clock=()=>{
 }
 const active=clock().last,project=o=>Object.fromEntries(Object.entries(o).filter(([k])=>+k<=active))
 const style=document.createElement('style');style.textContent=bundle.css;document.head.append(style)
-document.body.innerHTML=bundle.body;document.title='我们一家 · 冬日旅行'
+document.body.innerHTML=bundle.body;message();document.title='我们一家 · 冬日旅行'
 const run=async script=>new Promise((ok,no)=>{const s=document.createElement('script'),url=URL.createObjectURL(new Blob([script],{type:'text/javascript'}));s.src=url;s.onload=()=>{URL.revokeObjectURL(url);ok()};s.onerror=no;document.body.appendChild(s)})
 const urls={},films={}
 async function movie(d){
@@ -100,13 +108,15 @@ async function sync(){
   let done=0
   for(const [d,name] of Object.entries(loaded.parsed.films)){
    if(locked)return
-   message('正在保存短片 · '+done+' / '+n+'　请稍候')
-   if(!await db(name))await getFile(name)
+   if(!await db(name)){
+    message('正在保存短片 · '+done+' / '+n+'　请稍候')
+    await getFile(name)
+   }
    if(locked){await db('*',null);return}
    done++
   }
   const worker=await sw
-  message(worker?'已保存全部行程和 '+n+' 部短片 · 离线可看':'请用 Safari 打开，保存离线行程')
+  message(worker?'':'请用 Safari 打开，保存离线行程')
  }catch{message('部分短片还没存好，联网后点这里重试。')}finally{syncing=false}
 }
 window.albumSource=file=>bundle.images[file]
@@ -117,13 +127,12 @@ await run(bundle.notes)
 await run(bundle.forecast)
 await run('const days='+JSON.stringify(project(bundle.days))+';\nconst pictures='+JSON.stringify(bundle.pictures)+';')
 await run('const meals='+JSON.stringify(project(bundle.meals))+';\n'+bundle.food)
-if(loaded.parsed.album!==parsed.album)message('已打开离线相册。')
 await run(bundle.journal)
 document.querySelector('#albumState').onclick=sync
 document.querySelector('#forgetAlbum').onclick=async()=>{locked=true;await db('*',null);location.replace('./')}
 async function reconnect(){
  if(locked)return
- try{const fresh=await latest();if(fresh.parsed.album!==loaded.parsed.album){location.reload();return}}catch{}
+ try{const fresh=await latest();if(fresh.parsed.album!==loaded.parsed.album||JSON.stringify(fresh.parsed.films)!==JSON.stringify(loaded.parsed.films)){location.reload();return}}catch{}
  await sync()
 }
 window.addEventListener('online',reconnect)

@@ -1,5 +1,37 @@
 (async()=>{
 const start=document.querySelector('#startAlbum')
+const retry=start.querySelector('a')
+retry.onclick=e=>{e.preventDefault();location.reload()}
+function limit(p,ms,abort){
+ return new Promise((ok,no)=>{
+  const timer=setTimeout(()=>{no(Error('timeout'));if(abort)abort()},ms)
+  Promise.resolve(p).then(v=>{clearTimeout(timer);ok(v)},e=>{clearTimeout(timer);no(e)})
+ })
+}
+function preview(data){
+ if(!data)return
+ const now=Date.now(),days=Object.keys(data.days).filter(d=>data.unlock[d]<=now||+d===Math.min(...Object.keys(data.days).map(Number)))
+ if(!days.length)return
+ const zone=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',day:'numeric'})
+ const current=String(Number(zone.format(new Date(now))))
+ const pane=document.createElement('section'),pick=document.createElement('select'),rows=document.createElement('article')
+ pane.id='quickPlan';pick.setAttribute('aria-label','选择日期')
+ for(const d of days){
+  const opt=document.createElement('option')
+  opt.value=d;opt.textContent='12 月 '+d+' 日';pick.append(opt)
+ }
+ pick.value=days.includes(current)?current:days[days.length-1]
+ function show(){
+  const day=data.days[pick.value],title=document.createElement('h2');title.textContent=day.title;rows.replaceChildren(title)
+  for(const [time,name] of day.schedule){
+   const row=document.createElement('div'),when=document.createElement('time'),label=document.createElement('span')
+   when.textContent=time.slice(0,2)+':'+time.slice(2);label.textContent=name;row.append(when,label);rows.append(row)
+  }
+ }
+ pick.onchange=show;show();pane.append(pick,rows);start.append(pane);start.classList.add('quick')
+ start.querySelector('h1').textContent='我们的行程'
+ message('可以先看行程，照片正在加载。')
+}
 function message(s=''){
  const status=document.getElementById('albumState')
  if(!status){start.querySelector('p').textContent=s;return}
@@ -8,10 +40,10 @@ function message(s=''){
  status.parentElement.hidden=!s
  status.parentElement.style.display=s?'':'none'
 }
-const database=await new Promise((resolve,reject)=>{let q=indexedDB.open('family-view-access-v1',1);q.onupgradeneeded=()=>q.result.createObjectStore('store');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})
-const db=(k,v)=>new Promise((resolve,reject)=>{const tx=database.transaction('store',v===undefined?'readonly':'readwrite'),st=tx.objectStore('store')
+let database=await limit(new Promise((resolve,reject)=>{let q=indexedDB.open('family-view-access-v1',1);q.onupgradeneeded=()=>q.result.createObjectStore('store');q.onsuccess=()=>resolve(q.result);q.onblocked=q.onerror=()=>reject(q.error)}),2500).catch(()=>null)
+const db=(k,v)=>!database?Promise.resolve():limit(new Promise((resolve,reject)=>{const tx=database.transaction('store',v===undefined?'readonly':'readwrite'),st=tx.objectStore('store')
  const op=v===undefined?st.get(k):v===null?st.clear():st.put(v,k)
- tx.oncomplete=()=>resolve(op.result);tx.onabort=()=>reject(tx.error)})
+ tx.oncomplete=()=>resolve(op.result);tx.onabort=()=>reject(tx.error)}),3500).catch(()=>{database=null;return undefined})
 const hasFile=name=>new Promise((ok,no)=>{
  const tx=database.transaction('store','readonly'),op=tx.objectStore('store').getKey(name)
  tx.oncomplete=()=>ok(op.result===name);tx.onabort=()=>no(tx.error)
@@ -30,14 +62,17 @@ if(!key&&!fromLink){message('请从家人发来的完整链接打开相册。');
 const sw='serviceWorker'in navigator?navigator.serviceWorker.register('sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).catch(()=>null):Promise.resolve(null)
 const parse=async b=>{const a=new Uint8Array(b);return crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(0,12)},key,a.slice(12))}
 async function fetchFile(path,ms){
- const r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(ms),referrerPolicy:'no-referrer'})
+ const ctrl=new AbortController()
+ return limit((async()=>{
+ const r=await fetch(path,{cache:'no-store',signal:ctrl.signal,referrerPolicy:'no-referrer'})
  if(!r.ok)throw Error('fetch')
  return r.arrayBuffer()
+ })(),ms,()=>ctrl.abort())
 }
 async function latest(){
  const old=await db('index')
  try{
-  const raw=await fetchFile('index.bin?fresh='+Math.floor(Date.now()/60000),7000)
+  const raw=await fetchFile('index.bin?fresh='+Math.floor(Date.now()/60000),old?2700:11000)
   const parsed=JSON.parse(new TextDecoder().decode(await parse(raw)))
   if(parsed.v!==1)throw Error('version')
   return {raw,parsed}
@@ -52,7 +87,7 @@ async function loadFile(name){
  if(!/^[a-f0-9]{64}\.bin$/.test(name))throw Error('invalid')
  let bytes=await db(name)
  if(bytes){try{return await parse(bytes)}catch{}}
- bytes=await fetchFile(name,120000)
+ bytes=await fetchFile(name,name===parsed.album?26000:120000)
  const data=await parse(bytes)
  await db(name,bytes)
  return data
@@ -69,8 +104,9 @@ async function unlock(){
    if(button.disabled)return
    button.disabled=true
    try{
-    message('正在打开…')
-    key=await derive(keyText,input.value);input.value=''
+    message('正在验证密码…')
+    key=await limit(derive(keyText,input.value),12000);input.value=''
+    message('正在读取行程…')
     const data=await latest()
     form.hidden=true;resolve(data)
    }catch(err){
@@ -81,7 +117,11 @@ async function unlock(){
   }
  })
 }
+message('正在读取行程…')
 const {raw,parsed}=await unlock()
+preview(parsed.quick)
+if(!parsed.quick)message('正在加载照片和行程…')
+const warn=setTimeout(()=>{message('网络有点慢。可以先看行程，或点这里重试。');retry.hidden=false},8500)
 const saved=await db('index')
 let old
 if(saved){
@@ -94,6 +134,7 @@ try{loaded={raw,parsed,bundle:JSON.parse(new TextDecoder().decode(await getFile(
  const prev=JSON.parse(new TextDecoder().decode(await parse(fallback)))
  loaded={raw:fallback,parsed:prev,bundle:JSON.parse(new TextDecoder().decode(await getFile(prev.album)))}
 }
+clearTimeout(warn)
 const bundle=loaded.bundle
 await db('key',key)
 if(!old)await db('index',loaded.raw)
@@ -115,7 +156,7 @@ async function activate(){
   }
  })
 }
-if(fromLink)history.replaceState(null,'',location.pathname)
+if(fromLink&&database)try{history.replaceState(null,'',location.pathname)}catch{}
 const dec=new TextDecoder()
 const clock=()=>{
  const now=Date.now(),days=Object.keys(bundle.days).map(Number).sort((a,b)=>a-b)
@@ -154,14 +195,15 @@ async function movie(d){
 }
 let syncing=false,locked=false,finished=false
 async function sync(){
+ if(!database){message('本次只能在线看。下次请从家人发来的完整链接进入。');return}
  if(syncing||locked||finished)return
  syncing=true
  const n=Object.keys(loaded.parsed.films).length
  try{
   let done=0
   for(const [d,name] of Object.entries(loaded.parsed.films)){
-   if(locked)return
-   if(!await hasFile(name)){
+   if(locked||!database)return
+   if(!await limit(hasFile(name),5000)){
     message('正在保存短片 · '+done+' / '+n+'　请稍候')
     await getFile(name)
    }
@@ -197,4 +239,4 @@ async function reconnect(){
 window.addEventListener('online',reconnect)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()})
 await sync()
-})().catch(()=>{const p=document.querySelector('#startAlbum p');if(p){p.textContent='请检查网络，用家人发来的完整链接重试。';document.querySelector('#startAlbum a').hidden=false}})
+})().catch(()=>{const p=document.querySelector('#startAlbum p');if(p){p.textContent=document.querySelector('#quickPlan')?'照片暂时没加载好，行程仍可查看。':'请检查网络，用家人发来的完整链接重试。';document.querySelector('#startAlbum a').hidden=false}})

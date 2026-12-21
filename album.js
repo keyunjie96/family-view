@@ -68,7 +68,13 @@ function withOptions(data,limit=releaseClock(data).last){
  const days={}
  for(const [d,day] of Object.entries(data.days)){
   if(+d>limit)continue
+  const airport=(day.schedule||[]).some(row=>row[1]==='取行李，去出租车站'&&/Harry Reid/.test(row[3]||''))
   const schedule=(day.schedule||[]).map((row,i,rows)=>{
+   if(airport&&row[1]==='取行李，去出租车站'){
+    const arrival=row.slice()
+    arrival[1]='已抵达，坐红线小火车去三号航站楼。请看屏幕确认 19 号转盘，取完行李去零层 52 号门外打车。'
+    return arrival
+   }
    const [start,label,,pin]=row,end=rows[i+1]?.[0]
    if(!/^(下午)?自由安排$/.test(label)||!end||!/Bellagio/i.test(pin||''))return row
    const mins=t=>60*Number(t.slice(0,2))+Number(t.slice(2))
@@ -84,6 +90,10 @@ function withOptions(data,limit=releaseClock(data).last){
    return copy
   })
   days[d]={...day,schedule}
+  if(airport){
+   days[d].body='已抵达。三号航站楼零层取行李，52 号门外打车。'
+   days[d].tip='行李转盘暂列 19 号，以机场屏幕为准。到酒店后如房间还没准备好，可以先寄存行李。'
+  }
  }
  return days
 }

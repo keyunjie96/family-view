@@ -16,9 +16,9 @@ function releaseClock(data,now=Date.now()){
  const upcoming=dates.find(d=>d>last)
  return {now,last,next:upcoming?opens(upcoming):null,upcoming}
 }
-function renderClock(anchor,data,quick=false){
+function renderClock(container,data,quick=false){
  const state=releaseClock(data)
- if(!state.next||!anchor)return
+ if(!state.next||!container)return
  const box=document.createElement('aside'),caption=document.createElement('span'),value=document.createElement('strong'),hint=document.createElement('small')
  box.className='eveningClock'
  box.setAttribute('lang','zh-CN')
@@ -27,7 +27,7 @@ function renderClock(anchor,data,quick=false){
  caption.textContent='距离 12 月 '+state.upcoming+' 日行程揭晓'
  hint.textContent='美西时间 · 前一晚 6 点'
  box.append(caption,value,hint)
- anchor.after(box)
+ container.append(box)
  if(!quick)document.body.classList.add('hasEveningClock')
  let timer,done=false
  function stop(){
@@ -57,7 +57,7 @@ function renderClock(anchor,data,quick=false){
 const clockStyle=document.createElement('style')
 clockStyle.textContent=`
 .hasEveningClock #unlock{display:none!important}
-.eveningClock{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center;margin:12px auto;width:min(94%,940px);padding:12px 14px;background:#143f34;color:#fff9ed;border-radius:14px;font:600 clamp(15px,3.7vw,18px)/1.45 system-ui}
+.eveningClock{position:static;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center;margin:20px auto calc(20px + env(safe-area-inset-bottom,0px));width:min(94%,940px);padding:12px 14px;background:#143f34;color:#fff9ed;border-radius:14px;font:600 clamp(15px,3.7vw,18px)/1.45 system-ui}
 .eveningClock strong{grid-column:2;grid-row:1 / 3;white-space:nowrap;color:#ffe2a1;font-size:clamp(18px,4.7vw,26px);font-variant-numeric:tabular-nums}
 .eveningClock small{color:#d1e6de;font-size:14px;font-weight:400}
 @media(max-width:365px){.eveningClock{display:flex;flex-direction:column;text-align:center;gap:3px}}
@@ -117,7 +117,7 @@ function preview(data){
    when.textContent=time.slice(0,2)+':'+time.slice(2);label.textContent=name;row.append(when,label);rows.append(row)
   }
  }
- pick.onchange=show;show();pane.append(pick,rows);start.append(pane);start.classList.add('quick');renderClock(pick,data,true)
+ pick.onchange=show;show();pane.append(pick,rows);start.append(pane);start.classList.add('quick');renderClock(pane,data,true)
  start.querySelector('h1').textContent='我们的行程'
  message('可以先看行程，照片正在加载。')
 }
@@ -314,7 +314,7 @@ const journal=bundle.journal.replace(/^const (chapterShelf|filmShelf)=(\{.*\});?
  return 'const '+name+'='+JSON.stringify(Object.fromEntries(allowed))+';'
 })
 await run(journal)
-renderClock(document.getElementById('days')||document.querySelector('h1'),bundle)
+renderClock(document.body,bundle)
 document.querySelector('#albumState').onclick=sync
 document.querySelector('#forgetAlbum').onclick=async()=>{locked=true;await db('*',null);location.replace('./')}
 async function reconnect(){

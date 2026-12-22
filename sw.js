@@ -1,7 +1,7 @@
-const shell='family-shell-evening5'
+const shell='family-shell-evening6'
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(shell)
- for(const path of ['./','album.js?v=evening5']){
+ for(const path of ['./','album.js?v=evening6']){
   const req=new Request(new URL(path,self.registration.scope),{cache:'reload'})
   const res=await fetch(req)
   if(!res.ok)throw Error('offline')
@@ -14,7 +14,7 @@ self.addEventListener('fetch',e=>{
  const root=self.registration.scope,url=new URL(e.request.url)
  if(e.request.method!=='GET'||![root,root+'album.js',root+'index.html'].includes(url.origin+url.pathname))return
  e.respondWith((async()=>{
-  const cache=await caches.open(shell),k=url.pathname.endsWith('album.js')?root+'album.js?v=evening5':root
+  const cache=await caches.open(shell),k=url.pathname.endsWith('album.js')?root+'album.js?v=evening6':root
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),4000)
   try{
    const r=await fetch(k,{cache:'no-store',signal:ctrl.signal})

@@ -63,6 +63,76 @@ clockStyle.textContent=`
 @media(max-width:365px){.eveningClock{display:flex;flex-direction:column;text-align:center;gap:3px}}
 `
 document.head.append(clockStyle)
+// Match named map destinations after day filtering. Keep booking data out of labels.
+function venueLabel(pin='',label=''){
+ const at=(name,cn)=>cn+' · '+name
+ if(/UA611/.test(label))return '旧金山 → 拉斯维加斯 · SFO → LAS'
+ if(/UA1603/.test(label))return '拉斯维加斯 → 旧金山 · LAS → SFO'
+ if(/爸妈打车回百乐宫/.test(label))return '卢克索 → 百乐宫 · Luxor → Bellagio'
+ if(/连廊到大球/.test(label))return '威尼斯人 → 大球 · The Venetian → Sphere'
+ if(/连廊回帕拉佐/.test(label))return '大球 → 帕拉佐 · Sphere → The Palazzo'
+ if(/MGM Grand|K[ÀA] Theatre/i.test(pin)){
+  if(/打车回百乐宫|回百乐宫吃/.test(label))return '米高梅 → 百乐宫 · MGM Grand → Bellagio'
+  if(/打车到米高梅|打车去米高梅/.test(label))return at('MGM Grand · Main Lobby','米高梅正门')
+  if(/K[ÀA] Theatre/i.test(pin)||/剧场前厅|太阳马戏团《卡》/.test(label))return at('MGM Grand · KÀ Theatre','米高梅')
+  return at('MGM Grand','米高梅')
+ }
+ if(/Bellagio/i.test(pin)){
+  if(/旅游团大厅|地下旅游|地下接车/.test(label))return at('Bellagio · Underground Tour Lobby','百乐宫地下旅游团大厅')
+  if(/旅游巴士|粉色吉普/.test(label))return at('Bellagio · Lower Tour Bus Area','百乐宫下层旅游巴士区')
+  if(/O Theatre/i.test(pin))return at('Bellagio · O Theatre','百乐宫')
+  if(/湖边|巴黎铁塔/.test(label))return at('Bellagio · Lakeside','百乐宫湖边')
+  if(/正门|门口|等出租/.test(label))return at('Bellagio · Main Entrance','百乐宫正门')
+  return at('Bellagio','百乐宫')
+ }
+ if(/Mandalay Place|Hussong|Slice of Vegas/i.test(pin))return at('Mandalay Place','卢克索与曼德勒海湾之间的商场')
+ if(/Blue Man/i.test(pin))return at('Luxor · Blue Man Theater','卢克索金字塔酒店')
+ if(/Luxor/i.test(pin))return at('Luxor','卢克索金字塔酒店')
+ if(/Grand Canal|St Marks Square/i.test(pin))return at('The Venetian · Level 2','威尼斯人二楼')
+ if(/Palazzo/i.test(pin))return at('The Palazzo','帕拉佐')
+ if(/Venetian/i.test(pin))return at('The Venetian','威尼斯人')
+ if(/Sphere/i.test(pin))return at('Sphere','大球场馆')
+ if(/Forum Shops|3500 (S )?Las Vegas Blvd/i.test(pin))return at('The Forum Shops at Caesars','凯撒宫购物中心')
+ if(/Caesars Palace|Peter Luger/i.test(pin))return at('Caesars Palace','凯撒宫')
+ if(/Flyover/i.test(pin))return at('Flyover · 3771 S Las Vegas Blvd','飞越体验馆，硬石餐厅旁')
+ if(/Shang Artisan Noodle/i.test(pin))return at('W Flamingo Rd','酒店外，火烈鸟路西段')
+ if(/Grand Canyon West/i.test(pin))return at('Grand Canyon West','大峡谷西缘')
+ if(/Hoover Dam/i.test(pin))return at('Hoover Dam','胡佛大坝')
+ if(/South City Parkway/i.test(pin))return at('Downtown Las Vegas','拉斯维加斯市中心')
+ if(/Temple of Sinawava/i.test(pin))return at('Zion · Temple of Sinawava','锡安河畔步道入口')
+ if(/Zion National Park/i.test(pin))return at('Zion National Park','锡安国家公园')
+ if(/Springdale/i.test(pin))return at('Springdale, UT','犹他州斯普林代尔')
+ if(/Mesquite/i.test(pin))return at('Mesquite, NV','内华达州梅斯基特')
+ if(/St[.]? George/i.test(pin))return at('St. George, UT','犹他州圣乔治')
+ if(/North Las Vegas/i.test(pin))return at('North Las Vegas','北拉斯维加斯')
+ if(/Fremont St|7th & Carson|E Carson Ave/i.test(pin))return at('Downtown Las Vegas','拉斯维加斯市中心')
+ if(/S Main St/i.test(pin))return at('Arts District','艺术区')
+ if(/Harry Reid|D Gates.*LAS/i.test(pin))return at('LAS · Harry Reid','拉斯维加斯机场')
+ if(/San Francisco International Airport|\bSFO\b/i.test(pin))return at('SFO','旧金山机场')
+ if(/^Las Vegas, NV$/.test(pin))return at('Las Vegas','拉斯维加斯')
+ return ''
+}
+function labelMeals(meals){
+ return meals.map(group=>!Array.isArray(group)?group:group.map((entry,i)=>{
+  if(i<3||!Array.isArray(entry)||typeof entry[1]!=='string')return entry
+  const [name,description,site,pin,...rest]=entry
+  const place=venueLabel(pin)
+  return place&&!description.startsWith(place)?[name,place+' ｜ '+description,site,pin,...rest]:entry
+ }))
+}
+function attachPlaces(schedule){
+ return schedule.map(row=>{
+  const [t,label,,pin]=row
+  const place=venueLabel(pin,label)
+  if(!place||label.startsWith(place))return row
+  const copy=row.slice()
+  copy[1]=place+' ｜ '+label
+  return copy
+ })
+}
+function releasedMeals(meals){
+ return Object.fromEntries(Object.entries(meals).map(([d,groups])=>[d,+d>=21&&Array.isArray(groups)?labelMeals(groups):groups]))
+}
 // Add alternatives only to released, uncommitted rows. Derive cutoffs from the itinerary.
 function withOptions(data,limit=releaseClock(data).last){
  const days={}
@@ -104,7 +174,7 @@ function withOptions(data,limit=releaseClock(data).last){
    copy[4]=true
    return copy
   })
-  days[d]={...day,schedule}
+  days[d]={...day,schedule:+d>=21?attachPlaces(schedule):schedule}
   const hasPin=pattern=>schedule.some(row=>pattern.test(row[3]||''))
   if(hasPin(/Titanic/i))days[d].tip='大风预警持续到晚上七点，穿防风外套，带好三个人的护照原件。7:50 到地下旅游团大厅，按直升机公司的通知出发。下午在室内逛。'
   if(hasPin(/Temple of Sinawava/i))days[d].tip='山里清晨可能低于零度。先查路况，路面结冰就留在市里。穿防滑鞋，步道有冰就回头。'+(day.tip||'')
@@ -330,7 +400,7 @@ window.albumFilm=async(d,video)=>{try{const u=await movie(d);if(!u||video.datase
 await run(bundle.notes)
 await run(bundle.forecast)
 await run('const days='+JSON.stringify(withOptions(bundle,active))+';\nconst pictures='+JSON.stringify(bundle.pictures)+';')
-await run('const meals='+JSON.stringify(project(bundle.meals))+';\n'+bundle.food)
+await run('const meals='+JSON.stringify(releasedMeals(project(bundle.meals)))+';\n'+bundle.food)
 const journal=bundle.journal.replace(/^const (chapterShelf|filmShelf)=(\{.*\});?$/gm,(_,name,raw)=>{
  const allowed=Object.entries(JSON.parse(raw.replace(/;\s*$/,''))).filter(([id])=>+id.slice(0,2)<=active)
  return 'const '+name+'='+JSON.stringify(Object.fromEntries(allowed))+';'

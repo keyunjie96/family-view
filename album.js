@@ -153,6 +153,13 @@ function withOptions(data,limit=releaseClock(data).last){
     if(place){opt[3]=place+', Las Vegas, NV';opt[4]=true}
     return opt
    }
+   if(/Bellagio/i.test(pin||'')&&/下层旅游巴士区/.test(label))return walk(label+' 乘预订的旅游车，不用自己开车。')
+   if(/South City Parkway/i.test(pin||'')){
+    if(start==='0525'||/去取车/.test(label))return walk('带上早餐和护照。从百乐宫大堂走到礼宾行李台，沿 Uber / Rideshare 标志下扶梯，到 South Tour Lobby 一起上车。')
+    if(start==='0600'||/检查车况/.test(label))return walk('对照车主发的照片在旁边街道找车。在人行道一侧等候。按车门把手宽的一端，再拉起另一端。下车按车内把手上方的按钮，向外推门。')
+    if(start==='1930'||(/还车/.test(label)&&/取车点/.test(label)))return walk('在车主确认的合法车位还车。下车拿齐手机、护照和随身物品，一起到人行道等候。')
+   }
+   if(/Temple of Sinawava/i.test(pin||'')&&/开车|沿峡谷/.test(label))return walk('只停在划线车位。峡谷公路关闭或车位已满就返回游客中心，路面结冰不走步道。')
    if(airport&&start==='2020')return walk('吃过晚饭，想散步就从巧克力喷泉走到圣诞花园和玻璃花顶，室内逛十分钟就回房。','Bellagio Patisserie')
    if(airport&&start==='1930'&&!end)return walk('散场后打车回酒店吃点清淡的。还有精神就去室内花园和玻璃花顶看看。')
    if(/Titanic/i.test(pin||'')&&/文物展|泰坦/.test(label))return walk('任选一项。逛金字塔中庭，走室内连廊去石中剑酒店，16:30 原路返回。也可以看文物展，最晚 16:15 入场。')

@@ -76,6 +76,21 @@ function withOptions(data,limit=releaseClock(data).last){
     return arrival
    }
    const [start,label,,pin]=row,end=rows[i+1]?.[0]
+   // Add walking options only after a matching entry has been released.
+   const walk=(text,place)=>{
+    const opt=row.slice()
+    opt[1]=text
+    if(place){opt[3]=place+', Las Vegas, NV';opt[4]=true}
+    return opt
+   }
+   if(airport&&start==='2020')return walk('吃过晚饭，想散步就从巧克力喷泉走到圣诞花园和玻璃花顶，室内逛十分钟就回房。','Bellagio Patisserie')
+   if(airport&&start==='1930'&&!end)return walk('散场后打车回酒店吃点清淡的。还有精神就去室内花园和玻璃花顶看看。')
+   if(/Titanic/i.test(pin||'')&&/文物展|泰坦/.test(label))return walk('任选一项。逛金字塔中庭，走室内连廊去石中剑酒店，16:30 原路返回。也可以看文物展，最晚 16:15 入场。')
+   if(/Bellagio/i.test(pin||'')&&start==='1320'&&end==='1515')return walk('13:35 从大堂沿 Via Bellagio 到湖边，留在酒店这侧拍巴黎铁塔，不穿马路。14:15 原路返回，15:00 大堂集合。风大就逛室内花园。','Fountains of Bellagio')
+   if(/Bellagio/i.test(pin||'')&&start==='2000'&&/步行回房/.test(label))return walk('可以直接回房。风小再到酒店这侧湖边看 20:30 喷泉。停演就不等，20:35 往回走。','Fountains of Bellagio')
+   if(/Grand Canal/i.test(pin||'')&&/运河/.test(label))return walk('沿室内运河去圣马可广场看彩绘天空。10:30 没上船就不等，11:35 走室内连廊。','St Marks Square Grand Canal Shoppes')
+   if(/Palazzo/i.test(pin||'')&&/晚饭取餐/.test(label))return walk('先问晚餐取餐时间，再去室内瀑布拍照、坐下休息。15:45 去剧场。','Waterfall Atrium at The Palazzo')
+   if(/人行天桥|步行回百乐宫/.test(label)&&start==='1335')return walk('走人行天桥回酒店，不在桥上停留。风大或通道关闭就打车。')
    if(!/^(下午)?自由安排$/.test(label)||!end||!/Bellagio/i.test(pin||''))return row
    const mins=t=>60*Number(t.slice(0,2))+Number(t.slice(2))
    const until=mins(end)-15
@@ -90,9 +105,16 @@ function withOptions(data,limit=releaseClock(data).last){
    return copy
   })
   days[d]={...day,schedule}
+  const hasPin=pattern=>schedule.some(row=>pattern.test(row[3]||''))
+  if(hasPin(/Titanic/i))days[d].tip='大风预警持续到晚上七点，穿防风外套，带好三个人的护照原件。7:50 到地下旅游团大厅，按直升机公司的通知出发。下午在室内逛。'
+  if(hasPin(/Temple of Sinawava/i))days[d].tip='山里清晨可能低于零度。先查路况，路面结冰就留在市里。穿防滑鞋，步道有冰就回头。'+(day.tip||'')
+  if(schedule.some(row=>row[0]==='2000'&&/20:30 喷泉/.test(row[1]))){
+   days[d].finish=['20:15–20:50','预计回到房间','看完演出直接回房，或去看一场喷泉。']
+   days[d].tip='午后约 9°C，穿暖和些。14:15 往回走，15:00 大堂集合。'+(day.tip||'')
+  }
   if(airport){
-   days[d].body='已抵达。三号航站楼零层取行李，52 号门外打车。'
-   days[d].tip='行李转盘暂列 19 号，以机场屏幕为准。到酒店后如房间还没准备好，可以先寄存行李。'
+   days[d].body='已抵达拉斯维加斯。今晚看完演出，一起打车回酒店。'
+   days[d].tip='晚间约 9°C，阵风强，今晚在室内逛。累了就直接回房休息。'
   }
  }
  return days
